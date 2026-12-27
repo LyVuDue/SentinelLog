@@ -2,11 +2,11 @@
 "use strict";
 
 const fs = require("node:fs");
-const { analyzeLogs, renderIncidentHtml } = require("./engine");
+const { analyzeLogs, renderIncidentHtml, renderMitreNavigatorLayer } = require("./engine");
 
 const args = process.argv.slice(2);
 if (!args.length || args.includes("-h") || args.includes("--help")) {
-  console.log("Usage: node cli.js <logfile> [--json] [--html incident.html] [--brute 5] [--fuzz 8]");
+  console.log("Usage: node cli.js <logfile> [--json] [--html incident.html] [--navigator layer.json] [--brute 5] [--fuzz 8] [--window 60]");
   process.exit(0);
 }
 
@@ -18,8 +18,10 @@ function getVal(flag) {
   return args[idx + 1];
 }
 const htmlOut = getVal("--html");
+const navOut = getVal("--navigator");
 const bruteStr = getVal("--brute");
 const fuzzStr = getVal("--fuzz");
+const winStr = getVal("--window");
 const positional = args.filter((a, i) => !used.has(i) && !a.startsWith("-"));
 const fp = positional[0];
 
@@ -31,8 +33,10 @@ if (!fp || !fs.existsSync(fp)) {
 const report = analyzeLogs(fs.readFileSync(fp, "utf8"), {
   bruteThreshold: bruteStr ? Number(bruteStr) : 5,
   scan404Threshold: fuzzStr ? Number(fuzzStr) : 8,
+  windowSeconds: winStr ? Number(winStr) : 60,
 });
 if (htmlOut) fs.writeFileSync(htmlOut, renderIncidentHtml(report), "utf8");
+if (navOut) fs.writeFileSync(navOut, JSON.stringify(renderMitreNavigatorLayer(report), null, 2), "utf8");
 
 if (args.includes("--json")) {
   console.log(JSON.stringify(report, null, 2));

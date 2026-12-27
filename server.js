@@ -4,7 +4,7 @@ const http = require("node:http");
 const fs = require("node:fs");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
-const { analyzeLogs, renderIncidentHtml } = require("./engine");
+const { analyzeLogs, renderIncidentHtml, renderMitreNavigatorLayer } = require("./engine");
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4102);
@@ -60,12 +60,32 @@ const server = http.createServer(async (req, res) => {
       const content = fs.readFileSync(path.join(__dirname, "samples", "demo-attack.log"), "utf8");
       return sendJson(res, 200, { content });
     }
+    if (req.method === "GET" && u.pathname === "/api/sigma") {
+      const fp = path.join(__dirname, "rules", "sigma-custom.yml");
+      return sendJson(res, 200, { yaml: fs.existsSync(fp) ? fs.readFileSync(fp, "utf8") : "" });
+    }
     if (req.method === "POST" && u.pathname === "/api/analyze") {
       const body = JSON.parse((await readBody(req)) || "{}");
       return sendJson(res, 200, analyzeLogs(body.logs || "", {
         bruteThreshold: body.bruteThreshold,
         scan404Threshold: body.scan404Threshold,
+        windowSeconds: body.windowSeconds,
+        sigmaYaml: body.sigmaYaml,
       }));
+    }
+    if (req.method === "POST" && u.pathname === "/api/export-navigator") {
+      const body = JSON.parse((await readBody(req)) || "{}");
+      const layer = renderMitreNavigatorLayer(analyzeLogs(body.logs || "", {
+        bruteThreshold: body.bruteThreshold,
+        scan404Threshold: body.scan404Threshold,
+        windowSeconds: body.windowSeconds,
+        sigmaYaml: body.sigmaYaml,
+      }));
+      res.writeHead(200, {
+        "Content-Type": "application/json; charset=utf-8",
+        "Content-Disposition": 'attachment; filename="SentinelLog-MITRE-Navigator.json"',
+      });
+      return res.end(JSON.stringify(layer, null, 2));
     }
     if (req.method === "POST" && u.pathname === "/api/export-html") {
       const body = JSON.parse((await readBody(req)) || "{}");

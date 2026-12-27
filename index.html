@@ -78,13 +78,19 @@
           <button id="btn-file">Mở file .log</button>
           <input id="file-picker" type="file" accept=".log,.txt" hidden>
           <button id="btn-html" disabled>Xuất HTML</button>
+          <button id="btn-nav" disabled>MITRE Navigator (.json)</button>
           <button id="btn-json" disabled>Xuất JSON</button>
           <button id="btn-csv" disabled>Xuất CSV</button>
         </div>
         <div class="actions" style="font-size:12px;color:var(--muted);align-items:center">
-          <label>Ngưỡng SSH Brute: <input id="th-ssh" type="number" value="5" min="2" max="50" style="width:58px;background:#09101d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px"></label>
-          <label>Ngưỡng 404 Fuzz: <input id="th-404" type="number" value="8" min="3" max="100" style="width:58px;background:#09101d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px"></label>
+          <label>Ngưỡng SSH Brute: <input id="th-ssh" type="number" value="5" min="2" max="50" style="width:54px;background:#09101d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px"></label>
+          <label>Ngưỡng 404 Fuzz: <input id="th-404" type="number" value="8" min="3" max="100" style="width:54px;background:#09101d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px"></label>
+          <label>Cửa sổ trượt (giây): <input id="th-win" type="number" value="60" min="10" max="3600" style="width:62px;background:#09101d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px"></label>
         </div>
+        <details style="margin-top:8px;font-size:12px;color:var(--muted)">
+          <summary style="cursor:pointer;color:var(--accent)">Luật tùy chỉnh kiểu Sigma (YAML) — Log4Shell, Cloud SSRF...</summary>
+          <textarea id="sigma-input" style="min-height:110px;margin-top:6px" placeholder="Đang tải luật Sigma mặc định..."></textarea>
+        </details>
       </section>
 
       <section class="card">
@@ -167,6 +173,8 @@
           logs,
           bruteThreshold: Number($("th-ssh").value || 5),
           scan404Threshold: Number($("th-404").value || 8),
+          windowSeconds: Number($("th-win").value || 60),
+          sigmaYaml: $("sigma-input").value,
         }),
       });
       const data = await res.json();
@@ -183,6 +191,7 @@
       $("k-med").textContent = r.counts.MEDIUM || 0;
       $("k-ips").textContent = r.meta.uniqueIps;
       $("btn-html").disabled = false;
+      $("btn-nav").disabled = false;
       $("btn-json").disabled = false;
       $("btn-csv").disabled = false;
       $("btn-copy-ipt").disabled = false;
@@ -288,6 +297,22 @@
     $("btn-copy-ipt").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.iptables || "");
     $("btn-copy-ufw").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.ufw || "");
     $("btn-copy-ngx").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.nginx || "");
+    $("btn-nav").onclick = async () => {
+      const res = await fetch("/api/export-navigator", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          logs: $("log-input").value,
+          bruteThreshold: Number($("th-ssh").value || 5),
+          scan404Threshold: Number($("th-404").value || 8),
+          windowSeconds: Number($("th-win").value || 60),
+          sigmaYaml: $("sigma-input").value,
+        }),
+      });
+      if (!res.ok) return alert("Không xuất được MITRE Navigator JSON.");
+      downloadFile("SentinelLog-MITRE-Navigator.json", await res.text(), "application/json");
+    };
+    fetch("/api/sigma").then((r) => r.json()).then((d) => { $("sigma-input").value = d.yaml || ""; }).catch(() => {});
     $("sev-filter").onchange = renderAlerts;
     $("search-box").oninput = renderAlerts;
   </script>

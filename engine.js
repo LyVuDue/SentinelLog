@@ -1,10 +1,102 @@
 "use strict";
 
+const fs = require("node:fs");
+const path = require("node:path");
+
 /**
  * SentinelLog — Mini-SIEM & Log Threat Detection Engine
  * Parses Nginx/Apache Combined Access Logs & Linux SSH auth.log
- * Maps detections to MITRE ATT&CK techniques
+ * Supports Sigma-lite declarative YAML rules, Sliding Time-Window Correlation,
+ * and MITRE ATT&CK Navigator v4.5 Layer export.
  */
+
+const MONTHS = { Jan: 0, Feb: 1, Mar: 2, Apr: 3, May: 4, Jun: 5, Jul: 6, Aug: 7, Sep: 8, Oct: 9, Nov: 10, Dec: 11 };
+
+function parseLogEpochSec(ts) {
+  if (!ts) return null;
+  const s = String(ts).trim();
+  // 1. Nginx/Apache: 27/Dec/2026:08:15:10 +0700
+  const m1 = s.match(/^(\d{1,2})\/([A-Z][a-z]{2})\/(\d{4}):(\d{2}):(\d{2}):(\d{2})\s*([+-]\d{4}|Z)?/);
+  if (m1 && MONTHS[m1[2]] !== undefined) {
+    const iso = `${m1[3]}-${String(MONTHS[m1[2]] + 1).padStart(2, "0")}-${m1[1].padStart(2, "0")}T${m1[4]}:${m1[5]}:${m1[6]}${m1[7] ? (m1[7] === "Z" ? "Z" : m1[7].slice(0, 3) + ":" + m1[7].slice(3)) : "Z"}`;
+    const t = Date.parse(iso);
+    if (!Number.isNaN(t)) return Math.floor(t / 1000);
+  }
+  // 2. ISO-8601
+  if (/^\d{4}-\d{2}-\d{2}T/.test(s)) {
+    const t = Date.parse(s);
+    if (!Number.isNaN(t)) return Math.floor(t / 1000);
+  }
+  // 3. BSD Syslog: Dec 27 08:20:01
+  const m3 = s.match(/^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})/);
+  if (m3 && MONTHS[m3[1]] !== undefined) {
+    const d = new Date(Date.UTC(2026, MONTHS[m3[1]], Number(m3[2]), Number(m3[3]), Number(m3[4]), Number(m3[5])));
+    return Math.floor(d.getTime() / 1000);
+  }
+  return null;
+}
+
+function maxBurstInWindow(epochs, windowSec) {
+  if (!epochs.length) return 0;
+  const valid = epochs.filter((x) => typeof x === "number").sort((a, b) => a - b);
+  if (!valid.length) return epochs.length;
+  let best = 1;
+  let left = 0;
+  for (let right = 0; right < valid.length; right++) {
+    while (valid[right] - valid[left] > windowSec) left++;
+    if (right - left + 1 > best) best = right - left + 1;
+  }
+  return best;
+}
+
+function parseSigmaLiteYaml(yamlText) {
+  if (!yamlText || !String(yamlText).trim()) return [];
+  const docs = String(yamlText).replace(/\r\n/g, "\n").split(/^---\s*$/m);
+  const compiled = [];
+  for (const doc of docs) {
+    const lines = doc.split("\n");
+    const obj = { keywords: [] };
+    let inKeywords = false;
+    for (const raw of lines) {
+      const t = raw.trim();
+      if (!t || t.startsWith("#")) continue;
+      if (inKeywords && t.startsWith("- ")) {
+        const kw = t.slice(2).trim().replace(/^["']|["']$/g, "");
+        if (kw) obj.keywords.push(kw);
+        continue;
+      }
+      inKeywords = false;
+      const kv = t.match(/^([a-zA-Z0-9_]+)\s*:\s*(.*)$/);
+      if (!kv) continue;
+      const [, k, v] = kv;
+      if (k === "keywords") {
+        inKeywords = true;
+      } else {
+        obj[k] = v.trim().replace(/^["']|["']$/g, "");
+      }
+    }
+    if (obj.id && obj.keywords.length) {
+      const escaped = obj.keywords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      compiled.push({
+        id: obj.id,
+        mitre: obj.mitre || "T1190",
+        tactic: obj.tactic || "Initial Access",
+        severity: String(obj.level || "HIGH").toUpperCase(),
+        title: obj.title || obj.id,
+        regex: new RegExp(`(${escaped.join("|")})`, "i"),
+        recommendation: obj.recommendation || "Rà soát và chặn mẫu tấn công theo luật Sigma tùy chỉnh.",
+      });
+    }
+  }
+  return compiled;
+}
+
+function loadDefaultSigmaRules() {
+  const fp = path.join(__dirname, "rules", "sigma-custom.yml");
+  if (!fs.existsSync(fp)) return [];
+  try { return parseSigmaLiteYaml(fs.readFileSync(fp, "utf8")); }
+  catch { return []; }
+}
 
 const WEB_RULES = [
   {
@@ -79,6 +171,9 @@ function safeDecode(s) {
 function analyzeLogs(rawText, options = {}) {
   const bruteThreshold = Number(options.bruteThreshold || 5);
   const scan404Threshold = Number(options.scan404Threshold || 8);
+  const windowSeconds = Number(options.windowSeconds || 60);
+  const customRules = options.sigmaYaml ? parseSigmaLiteYaml(options.sigmaYaml) : loadDefaultSigmaRules();
+  const activeWebRules = [...WEB_RULES, ...customRules];
 
   const lines = String(rawText || "")
     .replace(/\r\n/g, "\n")
@@ -96,7 +191,9 @@ function analyzeLogs(rawText, options = {}) {
         ip,
         requests: 0,
         http404: 0,
+        http404Epochs: [],
         sshFailed: 0,
+        sshFailEpochs: [],
         sshSuccess: 0,
         sshUsers: new Set(),
         alerts: 0,
@@ -128,14 +225,18 @@ function analyzeLogs(rawText, options = {}) {
       const uri = safeDecode(rawUri);
       const st = touchIp(ip);
       st.requests += 1;
-      if (status === 404 || status === 403) st.http404 += 1;
+      if (status === 404 || status === 403) {
+        st.http404 += 1;
+        st.http404Epochs.push(parseLogEpochSec(ts));
+      }
 
       const haystack = `${uri} ${ua}`;
-      for (const rule of WEB_RULES) {
+      for (const rule of activeWebRules) {
         if (rule.regex.test(haystack)) {
           addAlert({
             id: rule.id,
             mitre: rule.mitre,
+            tactic: rule.tactic,
             severity: rule.severity,
             title: rule.title,
             ip,
@@ -157,6 +258,7 @@ function analyzeLogs(rawText, options = {}) {
       const [, ts, user, ip] = sf;
       const st = touchIp(ip);
       st.sshFailed += 1;
+      st.sshFailEpochs.push(parseLogEpochSec(ts));
       st.sshUsers.add(user);
       st.lastTs = ts;
       continue;
@@ -170,7 +272,12 @@ function analyzeLogs(rawText, options = {}) {
       const [, ts, user, ip] = so;
       const st = touchIp(ip);
       st.sshSuccess += 1;
-      if (st.sshFailed >= bruteThreshold) {
+      const okEpoch = parseLogEpochSec(ts);
+      const recentFails = okEpoch !== null
+        ? st.sshFailEpochs.filter((e) => e !== null && okEpoch - e >= 0 && okEpoch - e <= windowSeconds * 5).length
+        : st.sshFailed;
+      const peakBurst = maxBurstInWindow(st.sshFailEpochs, windowSeconds);
+      if (recentFails >= bruteThreshold || peakBurst >= bruteThreshold) {
         addAlert({
           id: "SSH-COMPROMISE",
           mitre: "T1110.001",
@@ -179,7 +286,7 @@ function analyzeLogs(rawText, options = {}) {
           ip,
           timestamp: ts,
           lineNo: i + 1,
-          evidence: `Đăng nhập SSH thành công tài khoản '${user}' sau ${st.sshFailed} lần thử sai liên tiếp từ ${ip}.`,
+          evidence: `Đăng nhập SSH thành công tài khoản '${user}' ngay sau chuỗi brute-force (${st.sshFailed} lần sai, burst ${peakBurst}/${windowSeconds}s) từ ${ip}.`,
           recommendation: "KHẨN CẤP: Cô lập máy chủ, thu hồi phiên SSH, đổi mật khẩu/SSH key và kiểm tra tiến trình/persistence.",
         });
       }
@@ -187,31 +294,33 @@ function analyzeLogs(rawText, options = {}) {
     }
   }
 
-  // Correlation rules (Stateful aggregation across log)
+  // Sliding Time-Window Correlation rules
   for (const st of ipStats.values()) {
-    if (st.sshFailed >= bruteThreshold) {
+    const sshBurst = maxBurstInWindow(st.sshFailEpochs, windowSeconds);
+    if (sshBurst >= bruteThreshold) {
       addAlert({
         id: "SSH-BRUTE",
         mitre: "T1110.001",
         severity: "HIGH",
-        title: `SSH Brute-Force Attack (${st.sshFailed} failed logins)`,
+        title: `SSH Brute-Force Attack (${sshBurst} fails within ${windowSeconds}s)`,
         ip: st.ip,
         timestamp: st.lastTs || "N/A",
         lineNo: 0,
-        evidence: `${st.sshFailed} lần đăng nhập SSH thất bại (tài khoản thử: ${Array.from(st.sshUsers).slice(0, 6).join(", ")}).`,
+        evidence: `Đỉnh ${sshBurst} lần đăng nhập SSH thất bại trong cửa sổ ${windowSeconds}s (tổng ${st.sshFailed}, tài khoản: ${Array.from(st.sshUsers).slice(0, 6).join(", ")}).`,
         recommendation: "Cấu hình Fail2Ban, tắt đăng nhập bằng mật khẩu (PasswordAuthentication no), chỉ dùng SSH Key và giới hạn IP quản trị.",
       });
     }
-    if (st.http404 >= scan404Threshold) {
+    const fuzzBurst = maxBurstInWindow(st.http404Epochs, windowSeconds);
+    if (fuzzBurst >= scan404Threshold) {
       addAlert({
         id: "WEB-FUZZ",
         mitre: "T1595.003",
         severity: "MEDIUM",
-        title: `Directory Fuzzing / Enumeration Burst (${st.http404} HTTP 403/404)`,
+        title: `Directory Fuzzing Burst (${fuzzBurst} HTTP 403/404 within ${windowSeconds}s)`,
         ip: st.ip,
-        timestamp: "Aggregated",
+        timestamp: "Sliding-Window",
         lineNo: 0,
-        evidence: `IP ${st.ip} tạo ra ${st.http404} phản hồi 403/404 trên tổng ${st.requests} yêu cầu.`,
+        evidence: `IP ${st.ip} tạo ra ${fuzzBurst} phản hồi 403/404 trong cửa sổ ${windowSeconds}s (tổng ${st.http404}/${st.requests} req).`,
         recommendation: "Bật Rate Limiting theo IP, ẩn phiên bản máy chủ (server_tokens off) và đưa IP vào danh sách giám sát.",
       });
     }
@@ -236,14 +345,14 @@ function analyzeLogs(rawText, options = {}) {
   const byRule = {};
   const byTactic = {};
   for (const a of alerts) {
-    a.tactic = TACTIC_MAP[a.id] || "Other";
+    a.tactic = a.tactic || TACTIC_MAP[a.id] || "Other";
     counts[a.severity] = (counts[a.severity] || 0) + 1;
     byRule[a.id] = (byRule[a.id] || 0) + 1;
     byTactic[a.tactic] = (byTactic[a.tactic] || 0) + 1;
   }
 
   const topIps = Array.from(ipStats.values())
-    .map((s) => ({ ...s, sshUsers: Array.from(s.sshUsers) }))
+    .map(({ http404Epochs, sshFailEpochs, ...s }) => ({ ...s, sshUsers: Array.from(s.sshUsers) }))
     .sort((a, b) => b.riskScore - a.riskScore || b.alerts - a.alerts)
     .slice(0, 15);
 
@@ -256,6 +365,8 @@ function analyzeLogs(rawText, options = {}) {
       uniqueIps: ipStats.size,
       bruteThreshold,
       scan404Threshold,
+      windowSeconds,
+      sigmaRulesLoaded: customRules.length,
       analyzedAt: new Date().toISOString(),
     },
     counts,
@@ -306,4 +417,31 @@ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:14px}th,td{b
 </body></html>`;
 }
 
-module.exports = { analyzeLogs, renderIncidentHtml, generateDefenseRules };
+function renderMitreNavigatorLayer(report) {
+  const techMap = new Map();
+  for (const a of report.alerts || []) {
+    const id = String(a.mitre || "").split("/")[0].trim();
+    if (!/^T\d{4}/.test(id)) continue;
+    const prev = techMap.get(id) || { count: 0, maxSev: "LOW", rules: new Set() };
+    prev.count += 1;
+    prev.rules.add(a.id);
+    if (a.severity === "CRITICAL" || (a.severity === "HIGH" && prev.maxSev !== "CRITICAL")) prev.maxSev = a.severity;
+    techMap.set(id, prev);
+  }
+  const colorMap = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#eab308", LOW: "#38bdf8" };
+  return {
+    name: "SentinelLog Threat Detections",
+    versions: { attack: "14", navigator: "4.9.1", layer: "4.5" },
+    domain: "enterprise-attack",
+    description: `Generated by SentinelLog at ${report.meta?.analyzedAt || new Date().toISOString()}`,
+    techniques: Array.from(techMap.entries()).map(([techniqueID, info]) => ({
+      techniqueID,
+      score: info.count,
+      color: colorMap[info.maxSev] || "#f97316",
+      comment: `Hits: ${info.count} (${Array.from(info.rules).join(", ")})`,
+      enabled: true,
+    })),
+  };
+}
+
+module.exports = { analyzeLogs, renderIncidentHtml, generateDefenseRules, parseSigmaLiteYaml, renderMitreNavigatorLayer };
