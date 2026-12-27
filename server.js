@@ -89,7 +89,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && u.pathname === "/api/export-html") {
       const body = JSON.parse((await readBody(req)) || "{}");
-      const html = renderIncidentHtml(analyzeLogs(body.logs || ""));
+      const html = renderIncidentHtml(analyzeLogs(body.logs || "", {
+        bruteThreshold: body.bruteThreshold,
+        scan404Threshold: body.scan404Threshold,
+        windowSeconds: body.windowSeconds,
+        sigmaYaml: body.sigmaYaml,
+      }));
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
         "Content-Disposition": 'attachment; filename="SentinelLog-Incident-Report.html"',

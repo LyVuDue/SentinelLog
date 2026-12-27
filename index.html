@@ -279,7 +279,13 @@
       const res = await fetch("/api/export-html", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ logs: $("log-input").value }),
+        body: JSON.stringify({
+          logs: $("log-input").value,
+          bruteThreshold: Number($("th-ssh").value || 5),
+          scan404Threshold: Number($("th-404").value || 8),
+          windowSeconds: Number($("th-win").value || 60),
+          ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
+        }),
       });
       if (!res.ok) return alert("Không thể xuất báo cáo HTML.");
       downloadFile("SentinelLog-Incident-Report.html", await res.text(), "text/html");
