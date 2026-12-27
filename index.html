@@ -153,6 +153,7 @@
   <script>
     const $ = (id) => document.getElementById(id);
     let currentReport = null;
+    let sigmaLoaded = false;
 
     if (location.protocol === "file:") {
       const warn = document.createElement("div");
@@ -174,7 +175,7 @@
           bruteThreshold: Number($("th-ssh").value || 5),
           scan404Threshold: Number($("th-404").value || 8),
           windowSeconds: Number($("th-win").value || 60),
-          sigmaYaml: $("sigma-input").value,
+          ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
         }),
       });
       const data = await res.json();
@@ -306,13 +307,13 @@
           bruteThreshold: Number($("th-ssh").value || 5),
           scan404Threshold: Number($("th-404").value || 8),
           windowSeconds: Number($("th-win").value || 60),
-          sigmaYaml: $("sigma-input").value,
+          ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
         }),
       });
       if (!res.ok) return alert("Không xuất được MITRE Navigator JSON.");
       downloadFile("SentinelLog-MITRE-Navigator.json", await res.text(), "application/json");
     };
-    fetch("/api/sigma").then((r) => r.json()).then((d) => { $("sigma-input").value = d.yaml || ""; }).catch(() => {});
+    fetch("/api/sigma").then((r) => r.json()).then((d) => { $("sigma-input").value = d.yaml || ""; sigmaLoaded = true; }).catch(() => {});
     $("sev-filter").onchange = renderAlerts;
     $("search-box").oninput = renderAlerts;
   </script>

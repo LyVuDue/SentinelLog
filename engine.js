@@ -172,7 +172,9 @@ function analyzeLogs(rawText, options = {}) {
   const bruteThreshold = Number(options.bruteThreshold || 5);
   const scan404Threshold = Number(options.scan404Threshold || 8);
   const windowSeconds = Number(options.windowSeconds || 60);
-  const customRules = options.sigmaYaml ? parseSigmaLiteYaml(options.sigmaYaml) : loadDefaultSigmaRules();
+  const customRules = typeof options.sigmaYaml === "string"
+    ? parseSigmaLiteYaml(options.sigmaYaml)
+    : loadDefaultSigmaRules();
   const activeWebRules = [...WEB_RULES, ...customRules];
 
   const lines = String(rawText || "")
