@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SentinelLog — Mini-SIEM &amp; Threat Detection Dashboard</title>
+  <style>
+    :root {
+      --bg: #080d17; --panel: #101827; --panel2: #162236; --border: #23334d;
+      --text: #e2e8f0; --muted: #94a3b8; --accent: #38bdf8;
+      --crit: #ef4444; --high: #f97316; --med: #eab308; --low: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: var(--bg); color: var(--text); }
+    header { background: linear-gradient(90deg, #0d1526, #13223a); border-bottom: 1px solid var(--border); padding: 14px 24px; display: flex; justify-content: space-between; align-items: center; }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #0284c7, #6366f1); display: grid; place-items: center; font-weight: 800; font-size: 16px; }
+    .brand h1 { margin: 0; font-size: 18px; }
+    .brand p { margin: 2px 0 0; font-size: 12px; color: var(--muted); }
+    .pill { font-size: 12px; padding: 5px 12px; border-radius: 999px; background: #0f2942; color: #7dd3fc; border: 1px solid #1e4b73; }
+    main { max-width: 1320px; margin: 20px auto; padding: 0 20px 40px; }
+    .grid-top { display: grid; grid-template-columns: 1.35fr 1fr; gap: 16px; }
+    @media (max-width: 960px) { .grid-top { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .card h2 { margin: 0 0 10px; font-size: 15px; display: flex; justify-content: space-between; align-items: center; }
+    textarea { width: 100%; min-height: 190px; background: #070b13; color: #cbd5e1; border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-family: Consolas, monospace; font-size: 12px; resize: vertical; }
+    .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+    button { border: 1px solid var(--border); background: var(--panel2); color: var(--text); padding: 8px 14px; border-radius: 8px; cursor: pointer; font-weight: 600; font-size: 13px; }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: #38bdf8; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 10px; margin-bottom: 16px; }
+    @media (max-width: 800px) { .kpis { grid-template-columns: repeat(2, 1fr); } }
+    .kpi { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .kpi span { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .5px; }
+    .kpi strong { display: block; font-size: 24px; margin-top: 4px; }
+    .c-crit { color: var(--crit); } .c-high { color: var(--high); } .c-med { color: var(--med); } .c-acc { color: var(--accent); }
+    .bar-row { display: grid; grid-template-columns: 125px 1fr 38px; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12px; }
+    .bar-track { height: 10px; background: #09101d; border-radius: 99px; overflow: hidden; }
+    .bar-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #818cf8); border-radius: 99px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+    select, input[type="search"] { background: #09101d; color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { border-bottom: 1px solid var(--border); padding: 9px 10px; text-align: left; vertical-align: top; }
+    th { font-size: 11px; text-transform: uppercase; color: var(--muted); background: #0b1322; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 700; }
+    .b-CRITICAL { background: rgba(239,68,68,.18); color: #fca5a5; border: 1px solid rgba(239,68,68,.4); }
+    .b-HIGH { background: rgba(249,115,22,.18); color: #fdba74; border: 1px solid rgba(249,115,22,.4); }
+    .b-MEDIUM { background: rgba(234,179,8,.18); color: #fde047; border: 1px solid rgba(234,179,8,.4); }
+    .b-LOW { background: rgba(34,197,94,.18); color: #86efac; border: 1px solid rgba(34,197,94,.4); }
+    .mitre { font-family: Consolas, monospace; font-size: 11px; color: #7dd3fc; background: #0f2942; padding: 2px 6px; border-radius: 4px; }
+    code { font-family: Consolas, monospace; font-size: 11.5px; color: #cbd5e1; word-break: break-all; }
+    .risk-bar { width: 70px; height: 7px; background: #09101d; border-radius: 99px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+    .risk-fill { height: 100%; background: linear-gradient(90deg, #eab308, #ef4444); }
+    .empty { text-align: center; color: var(--muted); padding: 26px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="logo">SL</div>
+      <div>
+        <h1>SentinelLog — Mini-SIEM &amp; Log Threat Engine</h1>
+        <p>Phân tích Nginx/Apache Access Log &amp; Linux SSH auth.log — Ánh xạ MITRE ATT&amp;CK</p>
+      </div>
+    </div>
+    <span class="pill">SOC Local · 127.0.0.1</span>
+  </header>
+
+  <main>
+    <div class="grid-top">
+      <section class="card">
+        <h2><span>1. Nguồn Nhật Ký (Access Log / auth.log)</span><span id="meta-line" style="font-size:12px;color:var(--muted)">Chưa phân tích</span></h2>
+        <textarea id="log-input" placeholder="Dán log Nginx/Apache hoặc /var/log/auth.log vào đây, hoặc bấm 'Nạp log tấn công mẫu'..."></textarea>
+        <div class="actions">
+          <button class="primary" id="btn-analyze">Phân tích mối đe dọa</button>
+          <button id="btn-demo">Nạp log tấn công mẫu</button>
+          <button id="btn-file">Mở file .log</button>
+          <input id="file-picker" type="file" accept=".log,.txt" hidden>
+          <button id="btn-html" disabled>Xuất báo cáo HTML</button>
+          <button id="btn-json" disabled>Xuất JSON</button>
+          <button id="btn-csv" disabled>Xuất CSV</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2><span>2. Phân bổ theo Luật Phát Hiện (Rule Hits)</span></h2>
+        <div id="rule-chart"><div class="empty">Chạy phân tích để xem biểu đồ phân bổ tấn công.</div></div>
+      </section>
+    </div>
+
+    <div class="kpis">
+      <div class="kpi"><span>Dòng log hợp lệ</span><strong id="k-parsed" class="c-acc">0</strong></div>
+      <div class="kpi"><span>Critical</span><strong id="k-crit" class="c-crit">0</strong></div>
+      <div class="kpi"><span>High</span><strong id="k-high" class="c-high">0</strong></div>
+      <div class="kpi"><span>Medium</span><strong id="k-med" class="c-med">0</strong></div>
+      <div class="kpi"><span>IP Nguồn Duy Nhất</span><strong id="k-ips">0</strong></div>
+    </div>
+
+    <section class="card">
+      <h2><span>3. Xếp hạng IP Độc Hại (Top Risk IPs)</span></h2>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>IP Nguồn</th><th>Điểm Rủi Ro</th><th>Cảnh Báo</th><th>Web Req (403/404)</th><th>SSH Fail / OK</th><th>Tài khoản SSH bị thử</th></tr></thead>
+          <tbody id="ip-body"><tr><td colspan="6" class="empty">Chưa có dữ liệu.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2><span>4. Danh Sách Cảnh Báo Chi Tiết (SOC Alerts)</span></h2>
+      <div class="toolbar">
+        <select id="sev-filter">
+          <option value="ALL">Tất cả mức độ</option>
+          <option value="CRITICAL">CRITICAL</option>
+          <option value="HIGH">HIGH</option>
+          <option value="MEDIUM">MEDIUM</option>
+          <option value="LOW">LOW</option>
+        </select>
+        <input id="search-box" type="search" placeholder="Lọc theo IP, MITRE (T1190), tiêu đề...">
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead><tr><th>Mức độ</th><th>Rule / MITRE</th><th>IP &amp; Thời gian</th><th>Cảnh báo &amp; Bằng chứng</th><th>Khuyến nghị xử lý</th></tr></thead>
+          <tbody id="alert-body"><tr><td colspan="5" class="empty">Chưa có cảnh báo nào.</td></tr></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    let currentReport = null;
+
+    const esc = (s) => String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+
+    async function analyze() {
+      const logs = $("log-input").value;
+      if (!logs.trim()) return alert("Vui lòng nhập hoặc nạp log trước.");
+      const res = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ logs }),
+      });
+      const data = await res.json();
+      if (!res.ok) return alert(data.error || "Lỗi phân tích");
+      currentReport = data;
+      renderAll(data);
+    }
+
+    function renderAll(r) {
+      $("meta-line").textContent = `Web: ${r.meta.webEvents} | SSH: ${r.meta.sshEvents} | Cảnh báo: ${r.alerts.length}`;
+      $("k-parsed").textContent = r.meta.parsedLines;
+      $("k-crit").textContent = r.counts.CRITICAL || 0;
+      $("k-high").textContent = r.counts.HIGH || 0;
+      $("k-med").textContent = r.counts.MEDIUM || 0;
+      $("k-ips").textContent = r.meta.uniqueIps;
+      $("btn-html").disabled = false;
+      $("btn-json").disabled = false;
+      $("btn-csv").disabled = false;
+
+      // Bar chart
+      const entries = Object.entries(r.byRule || {}).sort((a, b) => b[1] - a[1]);
+      if (!entries.length) {
+        $("rule-chart").innerHTML = '<div class="empty">Không phát hiện dấu hiệu tấn công.</div>';
+      } else {
+        const max = entries[0][1] || 1;
+        $("rule-chart").innerHTML = entries.map(([id, cnt]) => `
+          <div class="bar-row">
+            <strong>${esc(id)}</strong>
+            <div class="bar-track"><div class="bar-fill" style="width:${Math.round((cnt / max) * 100)}%"></div></div>
+            <span style="text-align:right">${cnt}</span>
+          </div>`).join("");
+      }
+
+      // Top IPs
+      const ipRows = (r.topIps || []).filter((x) => x.alerts > 0 || x.sshFailed > 0);
+      $("ip-body").innerHTML = ipRows.length ? ipRows.map((x) => `
+        <tr>
+          <td><strong>${esc(x.ip)}</strong></td>
+          <td><span class="risk-bar"><span class="risk-fill" style="width:${x.riskScore}%"></span></span><strong>${x.riskScore}/100</strong></td>
+          <td>${x.alerts}</td>
+          <td>${x.requests} (${x.http404})</td>
+          <td>${x.sshFailed} / ${x.sshSuccess}</td>
+          <td><code>${esc((x.sshUsers || []).slice(0, 6).join(", ") || "—")}</code></td>
+        </tr>`).join("") : '<tr><td colspan="6" class="empty">Không có IP rủi ro.</td></tr>';
+
+      renderAlerts();
+    }
+
+    function renderAlerts() {
+      if (!currentReport) return;
+      const sev = $("sev-filter").value;
+      const q = $("search-box").value.trim().toLowerCase();
+      const filtered = currentReport.alerts.filter((a) => {
+        if (sev !== "ALL" && a.severity !== sev) return false;
+        if (q && !`${a.id} ${a.mitre} ${a.ip} ${a.title} ${a.evidence}`.toLowerCase().includes(q)) return false;
+        return true;
+      });
+      $("alert-body").innerHTML = filtered.length ? filtered.map((a) => `
+        <tr>
+          <td><span class="badge b-${esc(a.severity)}">${esc(a.severity)}</span></td>
+          <td><strong>${esc(a.id)}</strong><br><span class="mitre">${esc(a.mitre)}</span></td>
+          <td><strong>${esc(a.ip)}</strong><br><small style="color:var(--muted)">${esc(a.timestamp)}</small></td>
+          <td><strong>${esc(a.title)}</strong><br><code>${esc(a.evidence)}</code></td>
+          <td>${esc(a.recommendation)}</td>
+        </tr>`).join("") : '<tr><td colspan="5" class="empty">Không có cảnh báo khớp bộ lọc.</td></tr>';
+    }
+
+    function downloadFile(name, content, type) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([content], { type }));
+      a.download = name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+
+    $("btn-analyze").onclick = analyze;
+    $("btn-demo").onclick = async () => {
+      const r = await fetch("/api/demo").then((x) => x.json());
+      $("log-input").value = r.content || "";
+      analyze();
+    };
+    $("btn-file").onclick = () => $("file-picker").click();
+    $("file-picker").onchange = async (e) => {
+      const f = e.target.files[0];
+      if (!f) return;
+      $("log-input").value = await f.text();
+      analyze();
+    };
+    $("btn-html").onclick = async () => {
+      const res = await fetch("/api/export-html", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ logs: $("log-input").value }),
+      });
+      downloadFile("SentinelLog-Incident-Report.html", await res.text(), "text/html");
+    };
+    $("btn-json").onclick = () => downloadFile("SentinelLog-Report.json", JSON.stringify(currentReport, null, 2), "application/json");
+    $("btn-csv").onclick = () => {
+      const escCsv = (v) => '"' + String(v || "").replaceAll('"', '""') + '"';
+      const lines = [["Severity","Rule","MITRE","IP","Timestamp","Title","Evidence"],
+        ...currentReport.alerts.map((a) => [a.severity, a.id, a.mitre, a.ip, a.timestamp, a.title, a.evidence])];
+      downloadFile("SentinelLog-Alerts.csv", "\uFEFF" + lines.map((l) => l.map(escCsv).join(",")).join("\r\n"), "text/csv;charset=utf-8");
+    };
+    $("sev-filter").onchange = renderAlerts;
+    $("search-box").oninput = renderAlerts;
+  </script>
+</body>
+</html>
