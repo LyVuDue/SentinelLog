@@ -167,21 +167,25 @@
     async function analyze() {
       const logs = $("log-input").value;
       if (!logs.trim()) return alert("Vui lòng nhập hoặc nạp log trước.");
-      const res = await fetch("/api/analyze", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          logs,
-          bruteThreshold: Number($("th-ssh").value || 5),
-          scan404Threshold: Number($("th-404").value || 8),
-          windowSeconds: Number($("th-win").value || 60),
-          ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) return alert(data.error || "Lỗi phân tích");
-      currentReport = data;
-      renderAll(data);
+      try {
+        const res = await fetch("/api/analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            logs,
+            bruteThreshold: Number($("th-ssh").value || 5),
+            scan404Threshold: Number($("th-404").value || 8),
+            windowSeconds: Number($("th-win").value || 60),
+            ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
+          }),
+        });
+        const data = await res.json();
+        if (!res.ok) return alert(data.error || "Lỗi phân tích");
+        currentReport = data;
+        renderAll(data);
+      } catch {
+        alert("Không kết nối được server cục bộ. Hãy mở bằng Mo_SentinelLog.cmd.");
+      }
     }
 
     function renderAll(r) {
@@ -264,9 +268,13 @@
 
     $("btn-analyze").onclick = analyze;
     $("btn-demo").onclick = async () => {
-      const r = await fetch("/api/demo").then((x) => x.json());
-      $("log-input").value = r.content || "";
-      analyze();
+      try {
+        const r = await fetch("/api/demo").then((x) => x.json());
+        $("log-input").value = r.content || "";
+        analyze();
+      } catch {
+        alert("Không kết nối được server cục bộ. Hãy mở bằng Mo_SentinelLog.cmd.");
+      }
     };
     $("btn-file").onclick = () => $("file-picker").click();
     $("file-picker").onchange = async (e) => {
@@ -276,19 +284,23 @@
       analyze();
     };
     $("btn-html").onclick = async () => {
-      const res = await fetch("/api/export-html", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          logs: $("log-input").value,
-          bruteThreshold: Number($("th-ssh").value || 5),
-          scan404Threshold: Number($("th-404").value || 8),
-          windowSeconds: Number($("th-win").value || 60),
-          ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
-        }),
-      });
-      if (!res.ok) return alert("Không thể xuất báo cáo HTML.");
-      downloadFile("SentinelLog-Incident-Report.html", await res.text(), "text/html");
+      try {
+        const res = await fetch("/api/export-html", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            logs: $("log-input").value,
+            bruteThreshold: Number($("th-ssh").value || 5),
+            scan404Threshold: Number($("th-404").value || 8),
+            windowSeconds: Number($("th-win").value || 60),
+            ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
+          }),
+        });
+        if (!res.ok) return alert("Không thể xuất báo cáo HTML.");
+        downloadFile("SentinelLog-Incident-Report.html", await res.text(), "text/html");
+      } catch {
+        alert("Không kết nối được server cục bộ. Hãy mở bằng Mo_SentinelLog.cmd.");
+      }
     };
     $("btn-json").onclick = () => downloadFile("SentinelLog-Report.json", JSON.stringify(currentReport, null, 2), "application/json");
     $("btn-csv").onclick = () => {
@@ -312,19 +324,23 @@
     $("btn-copy-ufw").onclick = (e) => flashCopy(e.currentTarget, currentReport?.defenseRules?.ufw);
     $("btn-copy-ngx").onclick = (e) => flashCopy(e.currentTarget, currentReport?.defenseRules?.nginx);
     $("btn-nav").onclick = async () => {
-      const res = await fetch("/api/export-navigator", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          logs: $("log-input").value,
-          bruteThreshold: Number($("th-ssh").value || 5),
-          scan404Threshold: Number($("th-404").value || 8),
-          windowSeconds: Number($("th-win").value || 60),
-          ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
-        }),
-      });
-      if (!res.ok) return alert("Không xuất được MITRE Navigator JSON.");
-      downloadFile("SentinelLog-MITRE-Navigator.json", await res.text(), "application/json");
+      try {
+        const res = await fetch("/api/export-navigator", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            logs: $("log-input").value,
+            bruteThreshold: Number($("th-ssh").value || 5),
+            scan404Threshold: Number($("th-404").value || 8),
+            windowSeconds: Number($("th-win").value || 60),
+            ...(sigmaLoaded ? { sigmaYaml: $("sigma-input").value } : {}),
+          }),
+        });
+        if (!res.ok) return alert("Không xuất được MITRE Navigator JSON.");
+        downloadFile("SentinelLog-MITRE-Navigator.json", await res.text(), "application/json");
+      } catch {
+        alert("Không kết nối được server cục bộ. Hãy mở bằng Mo_SentinelLog.cmd.");
+      }
     };
     fetch("/api/sigma").then((r) => r.json()).then((d) => { $("sigma-input").value = d.yaml || ""; sigmaLoaded = true; }).catch(() => {});
     $("sev-filter").onchange = renderAlerts;

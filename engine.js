@@ -153,10 +153,11 @@ const WEB_RULES = [
   },
 ];
 
-const ACCESS_RE = /^(\d{1,3}(?:\.\d{1,3}){3})\s+\S+\s+\S+\s+\[([^\]]+)\]\s+"(\S+)\s+([^"]+?)\s+\S+"\s+(\d{3})\s+(\S+)(?:\s+"([^"]*)"\s+"([^"]*)")?/;
+const IP_ADDR = String.raw`(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-fA-F:]{2,39}(?:\.\d{1,3}){0,3})`;
+const ACCESS_RE = new RegExp(`^(${IP_ADDR})\\s+\\S+\\s+\\S+\\s+\\[([^\\]]+)\\]\\s+"(\\S+)\\s+([^"]+?)\\s+\\S+"\\s+(\\d{3})\\s+(\\S+)(?:\\s+"([^"]*)"\\s+"([^"]*)")?`);
 const SSH_TS = String.raw`(?:[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))`;
-const SSH_FAIL_RE = new RegExp(`^(${SSH_TS})\\s+\\S+\\s+sshd\\[\\d+\\]:\\s+Failed\\s+(?:password|publickey)\\s+for\\s+(?:invalid\\s+user\\s+)?(\\S+)\\s+from\\s+(\\d{1,3}(?:\\.\\d{1,3}){3})`, "i");
-const SSH_OK_RE = new RegExp(`^(${SSH_TS})\\s+\\S+\\s+sshd\\[\\d+\\]:\\s+Accepted\\s+(?:password|publickey)\\s+for\\s+(\\S+)\\s+from\\s+(\\d{1,3}(?:\\.\\d{1,3}){3})`, "i");
+const SSH_FAIL_RE = new RegExp(`^(${SSH_TS})\\s+\\S+\\s+sshd\\[\\d+\\]:\\s+Failed\\s+(?:password|publickey)\\s+for\\s+(?:invalid\\s+user\\s+)?(\\S+)\\s+from\\s+(${IP_ADDR})`, "i");
+const SSH_OK_RE = new RegExp(`^(${SSH_TS})\\s+\\S+\\s+sshd\\[\\d+\\]:\\s+Accepted\\s+(?:password|publickey)\\s+for\\s+(\\S+)\\s+from\\s+(${IP_ADDR})`, "i");
 
 function safeDecode(s) {
   let out = String(s || "");
@@ -398,7 +399,7 @@ function generateDefenseRules(report, minRisk = 40) {
   const ips = malicious.map((x) => x.ip);
   return {
     blockedIps: ips,
-    iptables: ips.map((ip) => `sudo iptables -I INPUT -s ${ip} -j DROP`).join("\n"),
+    iptables: ips.map((ip) => `sudo ${ip.includes(":") ? "ip6tables" : "iptables"} -I INPUT -s ${ip} -j DROP`).join("\n"),
     ufw: ips.map((ip) => `sudo ufw insert 1 deny from ${ip} to any`).join("\n"),
     nginx: ips.map((ip) => `deny ${ip};`).join("\n"),
   };

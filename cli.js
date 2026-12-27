@@ -29,6 +29,10 @@ if (!fp || !fs.existsSync(fp)) {
   console.error(`[ERROR] File not found: ${fp || "(missing)"}`);
   process.exit(3);
 }
+if (fs.statSync(fp).isDirectory()) {
+  console.error(`[ERROR] Expected a log file, got directory: ${fp}`);
+  process.exit(3);
+}
 
 const report = analyzeLogs(fs.readFileSync(fp, "utf8"), {
   bruteThreshold: bruteStr ? Number(bruteStr) : 5,

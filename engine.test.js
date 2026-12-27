@@ -65,15 +65,17 @@ test("produces zero alerts for benign traffic", () => {
 test("parses Ubuntu 24.04 ISO-8601 auth.log timestamps and double-encoded LFI", () => {
   const logs = [
     '198.51.100.5 - - [27/Dec/2026:09:00:01 +0700] "GET /dl?f=%252e%252e%252fetc%252fpasswd HTTP/1.1" 403 120 "-" "Mozilla"',
-    '2026-12-27T09:01:01.123456+07:00 srv sshd[100]: Failed password for root from 203.0.113.9 port 40001 ssh2',
-    '2026-12-27T09:01:02.123456+07:00 srv sshd[100]: Failed password for root from 203.0.113.9 port 40002 ssh2',
-    '2026-12-27T09:01:03.123456+07:00 srv sshd[100]: Failed password for root from 203.0.113.9 port 40003 ssh2',
-    '2026-12-27T09:01:04.123456+07:00 srv sshd[100]: Failed password for root from 203.0.113.9 port 40004 ssh2',
-    '2026-12-27T09:01:05.123456+07:00 srv sshd[100]: Failed password for root from 203.0.113.9 port 40005 ssh2',
+    '2001:db8::42 - - [27/Dec/2026:09:00:02 +0700] "GET /.env HTTP/1.1" 404 120 "-" "Mozilla"',
+    '2026-12-27T09:01:01.123456+07:00 srv sshd[100]: Failed password for root from 2001:db8::99 port 40001 ssh2',
+    '2026-12-27T09:01:02.123456+07:00 srv sshd[100]: Failed password for root from 2001:db8::99 port 40002 ssh2',
+    '2026-12-27T09:01:03.123456+07:00 srv sshd[100]: Failed password for root from 2001:db8::99 port 40003 ssh2',
+    '2026-12-27T09:01:04.123456+07:00 srv sshd[100]: Failed password for root from 2001:db8::99 port 40004 ssh2',
+    '2026-12-27T09:01:05.123456+07:00 srv sshd[100]: Failed password for root from 2001:db8::99 port 40005 ssh2',
   ].join("\n");
   const report = analyzeLogs(logs);
   const ids = new Set(report.alerts.map((a) => a.id));
   assert.ok(ids.has("WEB-LFI"));
+  assert.ok(ids.has("WEB-SENSITIVE"));
   assert.ok(ids.has("SSH-BRUTE"));
 });
 
