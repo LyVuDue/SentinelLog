@@ -77,14 +77,19 @@
           <button id="btn-demo">Nạp log tấn công mẫu</button>
           <button id="btn-file">Mở file .log</button>
           <input id="file-picker" type="file" accept=".log,.txt" hidden>
-          <button id="btn-html" disabled>Xuất báo cáo HTML</button>
+          <button id="btn-html" disabled>Xuất HTML</button>
           <button id="btn-json" disabled>Xuất JSON</button>
           <button id="btn-csv" disabled>Xuất CSV</button>
+        </div>
+        <div class="actions" style="font-size:12px;color:var(--muted);align-items:center">
+          <label>Ngưỡng SSH Brute: <input id="th-ssh" type="number" value="5" min="2" max="50" style="width:58px;background:#09101d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px"></label>
+          <label>Ngưỡng 404 Fuzz: <input id="th-404" type="number" value="8" min="3" max="100" style="width:58px;background:#09101d;color:#fff;border:1px solid var(--border);border-radius:6px;padding:3px 6px"></label>
         </div>
       </section>
 
       <section class="card">
-        <h2><span>2. Phân bổ theo Luật Phát Hiện (Rule Hits)</span></h2>
+        <h2><span>2. Phân bổ Rule &amp; MITRE ATT&amp;CK Tactics</span></h2>
+        <div id="tactic-pills" style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px"></div>
         <div id="rule-chart"><div class="empty">Chạy phân tích để xem biểu đồ phân bổ tấn công.</div></div>
       </section>
     </div>
@@ -105,6 +110,17 @@
           <tbody id="ip-body"><tr><td colspan="6" class="empty">Chưa có dữ liệu.</td></tr></tbody>
         </table>
       </div>
+    </section>
+
+    <section class="card">
+      <h2><span>3B. Phản Ứng Sự Cố — Tự động sinh luật chặn Firewall / Nginx (IP rủi ro &ge; 40)</span>
+        <span style="display:flex;gap:6px">
+          <button id="btn-copy-ipt" disabled style="padding:4px 10px;font-size:11.5px">Copy iptables</button>
+          <button id="btn-copy-ufw" disabled style="padding:4px 10px;font-size:11.5px">Copy ufw</button>
+          <button id="btn-copy-ngx" disabled style="padding:4px 10px;font-size:11.5px">Copy Nginx</button>
+        </span>
+      </h2>
+      <pre id="blocklist-pre" style="background:#070b13;border:1px solid var(--border);border-radius:8px;padding:12px;margin:0;font-family:Consolas,monospace;font-size:12px;color:#7dd3fc;overflow-x:auto">Chạy phân tích để tự động sinh lệnh chặn IP tấn công (iptables / ufw / nginx)...</pre>
     </section>
 
     <section class="card">
@@ -147,7 +163,11 @@
       const res = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ logs }),
+        body: JSON.stringify({
+          logs,
+          bruteThreshold: Number($("th-ssh").value || 5),
+          scan404Threshold: Number($("th-404").value || 8),
+        }),
       });
       const data = await res.json();
       if (!res.ok) return alert(data.error || "Lỗi phân tích");
@@ -165,6 +185,17 @@
       $("btn-html").disabled = false;
       $("btn-json").disabled = false;
       $("btn-csv").disabled = false;
+      $("btn-copy-ipt").disabled = false;
+      $("btn-copy-ufw").disabled = false;
+      $("btn-copy-ngx").disabled = false;
+
+      // MITRE Tactics pills
+      const tactics = Object.entries(r.byTactic || {}).sort((a, b) => b[1] - a[1]);
+      $("tactic-pills").innerHTML = tactics.map(([t, c]) => `<span class="mitre">${esc(t)}: <strong>${c}</strong></span>`).join("");
+
+      // Defense blocklists
+      const dr = r.defenseRules || {};
+      $("blocklist-pre").textContent = `# === IPTABLES ===\n${dr.iptables || ""}\n\n# === UFW ===\n${dr.ufw || ""}\n\n# === NGINX ===\n${dr.nginx || ""}`;
 
       // Bar chart
       const entries = Object.entries(r.byRule || {}).sort((a, b) => b[1] - a[1]);
@@ -254,6 +285,9 @@
         ...currentReport.alerts.map((a) => [a.severity, a.id, a.mitre, a.ip, a.timestamp, a.title, a.evidence])];
       downloadFile("SentinelLog-Alerts.csv", "\uFEFF" + lines.map((l) => l.map(escCsv).join(",")).join("\r\n"), "text/csv;charset=utf-8");
     };
+    $("btn-copy-ipt").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.iptables || "");
+    $("btn-copy-ufw").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.ufw || "");
+    $("btn-copy-ngx").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.nginx || "");
     $("sev-filter").onchange = renderAlerts;
     $("search-box").oninput = renderAlerts;
   </script>

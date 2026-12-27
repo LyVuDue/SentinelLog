@@ -220,11 +220,26 @@ function analyzeLogs(rawText, options = {}) {
   const severityOrder = { CRITICAL: 0, HIGH: 1, MEDIUM: 2, LOW: 3 };
   alerts.sort((a, b) => (severityOrder[a.severity] ?? 9) - (severityOrder[b.severity] ?? 9));
 
+  const TACTIC_MAP = {
+    "WEB-SQLI": "Initial Access",
+    "WEB-CMDI": "Execution",
+    "WEB-LFI": "Discovery",
+    "WEB-XSS": "Initial Access",
+    "WEB-SENSITIVE": "Persistence",
+    "WEB-SCANNER": "Reconnaissance",
+    "WEB-FUZZ": "Reconnaissance",
+    "SSH-BRUTE": "Credential Access",
+    "SSH-COMPROMISE": "Credential Access",
+  };
+
   const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0 };
   const byRule = {};
+  const byTactic = {};
   for (const a of alerts) {
+    a.tactic = TACTIC_MAP[a.id] || "Other";
     counts[a.severity] = (counts[a.severity] || 0) + 1;
     byRule[a.id] = (byRule[a.id] || 0) + 1;
+    byTactic[a.tactic] = (byTactic[a.tactic] || 0) + 1;
   }
 
   const topIps = Array.from(ipStats.values())
@@ -232,19 +247,43 @@ function analyzeLogs(rawText, options = {}) {
     .sort((a, b) => b.riskScore - a.riskScore || b.alerts - a.alerts)
     .slice(0, 15);
 
-  return {
+  const report = {
     meta: {
       totalLines: lines.length,
       parsedLines,
       webEvents,
       sshEvents,
       uniqueIps: ipStats.size,
+      bruteThreshold,
+      scan404Threshold,
       analyzedAt: new Date().toISOString(),
     },
     counts,
     byRule,
+    byTactic,
     topIps,
     alerts,
+  };
+  report.defenseRules = generateDefenseRules(report);
+  return report;
+}
+
+function generateDefenseRules(report, minRisk = 40) {
+  const malicious = (report.topIps || []).filter((x) => x.riskScore >= minRisk);
+  if (!malicious.length) {
+    return {
+      blockedIps: [],
+      iptables: "# No IPs exceeded risk threshold (" + minRisk + ")",
+      ufw: "# No IPs exceeded risk threshold (" + minRisk + ")",
+      nginx: "# No IPs exceeded risk threshold (" + minRisk + ")",
+    };
+  }
+  const ips = malicious.map((x) => x.ip);
+  return {
+    blockedIps: ips,
+    iptables: ips.map((ip) => `sudo iptables -I INPUT -s ${ip} -j DROP`).join("\n"),
+    ufw: ips.map((ip) => `sudo ufw insert 1 deny from ${ip} to any`).join("\n"),
+    nginx: ips.map((ip) => `deny ${ip};`).join("\n"),
   };
 }
 
@@ -267,4 +306,4 @@ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:14px}th,td{b
 </body></html>`;
 }
 
-module.exports = { analyzeLogs, renderIncidentHtml };
+module.exports = { analyzeLogs, renderIncidentHtml, generateDefenseRules };

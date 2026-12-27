@@ -20,6 +20,11 @@ test("detects SQLi, CMDi, LFI, XSS, Sensitive probe, Scanner, Fuzzing, and SSH C
 
   assert.ok(report.counts.CRITICAL >= 3);
   assert.ok(report.topIps.length >= 3);
+  assert.ok(report.byTactic["Initial Access"] >= 1);
+  assert.ok(report.byTactic["Credential Access"] >= 1);
+  assert.ok(report.defenseRules.blockedIps.length >= 3);
+  assert.ok(report.defenseRules.iptables.includes("iptables -I INPUT -s"));
+  assert.ok(report.defenseRules.nginx.includes("deny "));
 });
 
 test("produces zero alerts for benign traffic", () => {

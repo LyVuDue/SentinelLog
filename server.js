@@ -62,7 +62,10 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === "POST" && u.pathname === "/api/analyze") {
       const body = JSON.parse((await readBody(req)) || "{}");
-      return sendJson(res, 200, analyzeLogs(body.logs || ""));
+      return sendJson(res, 200, analyzeLogs(body.logs || "", {
+        bruteThreshold: body.bruteThreshold,
+        scan404Threshold: body.scan404Threshold,
+      }));
     }
     if (req.method === "POST" && u.pathname === "/api/export-html") {
       const body = JSON.parse((await readBody(req)) || "{}");
