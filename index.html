@@ -240,11 +240,16 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ logs: $("log-input").value }),
       });
+      if (!res.ok) return alert("Không thể xuất báo cáo HTML.");
       downloadFile("SentinelLog-Incident-Report.html", await res.text(), "text/html");
     };
     $("btn-json").onclick = () => downloadFile("SentinelLog-Report.json", JSON.stringify(currentReport, null, 2), "application/json");
     $("btn-csv").onclick = () => {
-      const escCsv = (v) => '"' + String(v || "").replaceAll('"', '""') + '"';
+      const escCsv = (v) => {
+        const s = String(v || "");
+        const safe = /^[=+\-@\t\r]/.test(s) ? "'" + s : s;
+        return '"' + safe.replaceAll('"', '""') + '"';
+      };
       const lines = [["Severity","Rule","MITRE","IP","Timestamp","Title","Evidence"],
         ...currentReport.alerts.map((a) => [a.severity, a.id, a.mitre, a.ip, a.timestamp, a.title, a.evidence])];
       downloadFile("SentinelLog-Alerts.csv", "\uFEFF" + lines.map((l) => l.map(escCsv).join(",")).join("\r\n"), "text/csv;charset=utf-8");
