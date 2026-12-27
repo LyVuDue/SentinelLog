@@ -58,15 +58,22 @@ const WEB_RULES = [
 ];
 
 const ACCESS_RE = /^(\d{1,3}(?:\.\d{1,3}){3})\s+\S+\s+\S+\s+\[([^\]]+)\]\s+"(\S+)\s+([^"]+?)\s+\S+"\s+(\d{3})\s+(\S+)(?:\s+"([^"]*)"\s+"([^"]*)")?/;
-const SSH_FAIL_RE = /^([A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2})\s+\S+\s+sshd\[\d+\]:\s+Failed\s+(?:password|publickey)\s+for\s+(?:invalid\s+user\s+)?(\S+)\s+from\s+(\d{1,3}(?:\.\d{1,3}){3})/i;
-const SSH_OK_RE = /^([A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2})\s+\S+\s+sshd\[\d+\]:\s+Accepted\s+(?:password|publickey)\s+for\s+(\S+)\s+from\s+(\d{1,3}(?:\.\d{1,3}){3})/i;
+const SSH_TS = String.raw`(?:[A-Z][a-z]{2}\s+\d+\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2}))`;
+const SSH_FAIL_RE = new RegExp(`^(${SSH_TS})\\s+\\S+\\s+sshd\\[\\d+\\]:\\s+Failed\\s+(?:password|publickey)\\s+for\\s+(?:invalid\\s+user\\s+)?(\\S+)\\s+from\\s+(\\d{1,3}(?:\\.\\d{1,3}){3})`, "i");
+const SSH_OK_RE = new RegExp(`^(${SSH_TS})\\s+\\S+\\s+sshd\\[\\d+\\]:\\s+Accepted\\s+(?:password|publickey)\\s+for\\s+(\\S+)\\s+from\\s+(\\d{1,3}(?:\\.\\d{1,3}){3})`, "i");
 
 function safeDecode(s) {
-  try {
-    return decodeURIComponent(s);
-  } catch {
-    return s;
+  let out = String(s || "");
+  for (let i = 0; i < 2; i++) {
+    try {
+      const next = decodeURIComponent(out);
+      if (next === out) break;
+      out = next;
+    } catch {
+      break;
+    }
   }
+  return out;
 }
 
 function analyzeLogs(rawText, options = {}) {
