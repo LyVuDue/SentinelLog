@@ -24,7 +24,11 @@ test("sliding time-window suppresses slow dispersed SSH failures while Sigma rul
   const nav = renderMitreNavigatorLayer(r);
   assert.equal(nav.domain, "enterprise-attack");
   assert.equal(nav.versions.layer, "4.5");
-  assert.ok(nav.techniques.some((t) => t.techniqueID === "T1190"));
+  assert.ok(nav.techniques.some((t) => t.techniqueID === "T1190" && t.color === "#ef4444"));
+
+  const medOnly = analyzeLogs('198.51.100.7 - - [27/Dec/2026:09:00:02 +0700] "GET / HTTP/1.1" 200 10 "-" "nmap/7.94"');
+  const medNav = renderMitreNavigatorLayer(medOnly);
+  assert.ok(medNav.techniques.some((t) => t.techniqueID === "T1595.002" && t.color === "#eab308"), "MEDIUM alerts must map to #eab308");
 });
 
 test("detects SQLi, CMDi, LFI, XSS, Sensitive probe, Scanner, Fuzzing, and SSH Compromise on demo log", () => {

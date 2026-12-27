@@ -30,7 +30,7 @@ function parseLogEpochSec(ts) {
   // 3. BSD Syslog: Dec 27 08:20:01
   const m3 = s.match(/^([A-Z][a-z]{2})\s+(\d{1,2})\s+(\d{2}):(\d{2}):(\d{2})/);
   if (m3 && MONTHS[m3[1]] !== undefined) {
-    const d = new Date(Date.UTC(2026, MONTHS[m3[1]], Number(m3[2]), Number(m3[3]), Number(m3[4]), Number(m3[5])));
+    const d = new Date(Date.UTC(new Date().getUTCFullYear(), MONTHS[m3[1]], Number(m3[2]), Number(m3[3]), Number(m3[4]), Number(m3[5])));
     return Math.floor(d.getTime() / 1000);
   }
   return null;
@@ -77,11 +77,15 @@ function parseSigmaLiteYaml(yamlText) {
     }
     if (obj.id && obj.keywords.length) {
       const escaped = obj.keywords.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      const rawLvl = String(obj.level || "HIGH").toUpperCase();
+      const normSev = ["CRITICAL", "HIGH", "MEDIUM", "LOW"].includes(rawLvl)
+        ? rawLvl
+        : rawLvl.startsWith("WARN") ? "MEDIUM" : rawLvl.startsWith("INFO") ? "LOW" : "MEDIUM";
       compiled.push({
         id: obj.id,
         mitre: obj.mitre || "T1190",
         tactic: obj.tactic || "Initial Access",
-        severity: String(obj.level || "HIGH").toUpperCase(),
+        severity: normSev,
         title: obj.title || obj.id,
         regex: new RegExp(`(${escaped.join("|")})`, "i"),
         recommendation: obj.recommendation || "Rà soát và chặn mẫu tấn công theo luật Sigma tùy chỉnh.",
@@ -421,13 +425,14 @@ table{width:100%;border-collapse:collapse;font-size:13px;margin-top:14px}th,td{b
 
 function renderMitreNavigatorLayer(report) {
   const techMap = new Map();
+  const sevRank = { CRITICAL: 4, HIGH: 3, MEDIUM: 2, LOW: 1 };
   for (const a of report.alerts || []) {
     const id = String(a.mitre || "").split("/")[0].trim();
     if (!/^T\d{4}/.test(id)) continue;
     const prev = techMap.get(id) || { count: 0, maxSev: "LOW", rules: new Set() };
     prev.count += 1;
     prev.rules.add(a.id);
-    if (a.severity === "CRITICAL" || (a.severity === "HIGH" && prev.maxSev !== "CRITICAL")) prev.maxSev = a.severity;
+    if ((sevRank[a.severity] || 0) > (sevRank[prev.maxSev] || 0)) prev.maxSev = a.severity;
     techMap.set(id, prev);
   }
   const colorMap = { CRITICAL: "#ef4444", HIGH: "#f97316", MEDIUM: "#eab308", LOW: "#38bdf8" };
