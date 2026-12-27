@@ -301,9 +301,16 @@
         ...currentReport.alerts.map((a) => [a.severity, a.id, a.mitre, a.ip, a.timestamp, a.title, a.evidence])];
       downloadFile("SentinelLog-Alerts.csv", "\uFEFF" + lines.map((l) => l.map(escCsv).join(",")).join("\r\n"), "text/csv;charset=utf-8");
     };
-    $("btn-copy-ipt").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.iptables || "");
-    $("btn-copy-ufw").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.ufw || "");
-    $("btn-copy-ngx").onclick = () => navigator.clipboard.writeText(currentReport?.defenseRules?.nginx || "");
+    function flashCopy(btn, text) {
+      navigator.clipboard.writeText(text || "").then(() => {
+        const old = btn.textContent;
+        btn.textContent = "Đã copy!";
+        setTimeout(() => { btn.textContent = old; }, 1200);
+      });
+    }
+    $("btn-copy-ipt").onclick = (e) => flashCopy(e.currentTarget, currentReport?.defenseRules?.iptables);
+    $("btn-copy-ufw").onclick = (e) => flashCopy(e.currentTarget, currentReport?.defenseRules?.ufw);
+    $("btn-copy-ngx").onclick = (e) => flashCopy(e.currentTarget, currentReport?.defenseRules?.nginx);
     $("btn-nav").onclick = async () => {
       const res = await fetch("/api/export-navigator", {
         method: "POST",
