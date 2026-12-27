@@ -1,25 +1,39 @@
 #!/usr/bin/env node
 "use strict";
 
-const fs = require("fs");
-const path = require("path");
+const fs = require("node:fs");
 const { analyzeLogs, renderIncidentHtml } = require("./engine");
 
 const args = process.argv.slice(2);
-if (!args.length || args.includes("-h")) {
-  console.log("Usage: node cli.js <logfile> [--json] [--html incident.html]");
+if (!args.length || args.includes("-h") || args.includes("--help")) {
+  console.log("Usage: node cli.js <logfile> [--json] [--html incident.html] [--brute 5] [--fuzz 8]");
   process.exit(0);
 }
-const fp = args[0];
-if (!fs.existsSync(fp)) {
-  console.error(`[ERROR] File not found: ${fp}`);
+
+const used = new Set();
+function getVal(flag) {
+  const idx = args.indexOf(flag);
+  if (idx === -1 || !args[idx + 1]) return null;
+  used.add(idx); used.add(idx + 1);
+  return args[idx + 1];
+}
+const htmlOut = getVal("--html");
+const bruteStr = getVal("--brute");
+const fuzzStr = getVal("--fuzz");
+const positional = args.filter((a, i) => !used.has(i) && !a.startsWith("-"));
+const fp = positional[0];
+
+if (!fp || !fs.existsSync(fp)) {
+  console.error(`[ERROR] File not found: ${fp || "(missing)"}`);
   process.exit(3);
 }
-const report = analyzeLogs(fs.readFileSync(fp, "utf8"));
-const htmlIdx = args.indexOf("--html");
-if (htmlIdx !== -1 && args[htmlIdx + 1]) {
-  fs.writeFileSync(args[htmlIdx + 1], renderIncidentHtml(report), "utf8");
-}
+
+const report = analyzeLogs(fs.readFileSync(fp, "utf8"), {
+  bruteThreshold: bruteStr ? Number(bruteStr) : 5,
+  scan404Threshold: fuzzStr ? Number(fuzzStr) : 8,
+});
+if (htmlOut) fs.writeFileSync(htmlOut, renderIncidentHtml(report), "utf8");
+
 if (args.includes("--json")) {
   console.log(JSON.stringify(report, null, 2));
 } else {
