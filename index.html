@@ -132,6 +132,13 @@
     const $ = (id) => document.getElementById(id);
     let currentReport = null;
 
+    if (location.protocol === "file:") {
+      const warn = document.createElement("div");
+      warn.style.cssText = "background:#451a03;color:#fde68a;border:1px solid #d97706;padding:10px 14px;border-radius:8px;margin-bottom:14px;font-size:13px";
+      warn.innerHTML = "<strong>Lưu ý:</strong> Bạn đang mở trực tiếp file HTML. Hãy nhấp đúp <code>Mo_SentinelLog.cmd</code> (hoặc chạy <code>node server.js</code>) để khởi động máy chủ cục bộ.";
+      document.querySelector("main").prepend(warn);
+    }
+
     const esc = (s) => String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
 
     async function analyze() {

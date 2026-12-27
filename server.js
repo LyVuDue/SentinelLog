@@ -1,12 +1,20 @@
 "use strict";
 
-const http = require("http");
-const fs = require("fs");
-const path = require("path");
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
 const { analyzeLogs, renderIncidentHtml } = require("./engine");
 
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.PORT || 4102);
+
+function setSecurityHeaders(res) {
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("Cache-Control", "no-store");
+}
 
 function sendJson(res, status, data) {
   res.writeHead(status, { "Content-Type": "application/json; charset=utf-8" });
@@ -27,9 +35,23 @@ function readBody(req, maxBytes = 5 * 1024 * 1024) {
   });
 }
 
+function isLocalOrigin(req, host) {
+  const origin = req.headers.origin;
+  return !origin || origin === `http://${host}`;
+}
+
 const server = http.createServer(async (req, res) => {
+  setSecurityHeaders(res);
+  const host = req.headers.host || "";
+  if (!/^127\.0\.0\.1:\d+$/.test(host)) {
+    return sendJson(res, 403, { error: "Local loopback access only" });
+  }
+  if (req.method === "POST" && !isLocalOrigin(req, host)) {
+    return sendJson(res, 403, { error: "Cross-origin POST blocked" });
+  }
+
   try {
-    const u = new URL(req.url, `http://${HOST}:${PORT}`);
+    const u = new URL(req.url, `http://${host}`);
     if (req.method === "GET" && u.pathname === "/") {
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
       return res.end(fs.readFileSync(path.join(__dirname, "index.html"), "utf8"));
@@ -39,11 +61,11 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { content });
     }
     if (req.method === "POST" && u.pathname === "/api/analyze") {
-      const body = JSON.parse(await readBody(req));
+      const body = JSON.parse((await readBody(req)) || "{}");
       return sendJson(res, 200, analyzeLogs(body.logs || ""));
     }
     if (req.method === "POST" && u.pathname === "/api/export-html") {
-      const body = JSON.parse(await readBody(req));
+      const body = JSON.parse((await readBody(req)) || "{}");
       const html = renderIncidentHtml(analyzeLogs(body.logs || ""));
       res.writeHead(200, {
         "Content-Type": "text/html; charset=utf-8",
@@ -57,8 +79,20 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+function openBrowser(url) {
+  if (process.platform === "win32") {
+    const child = spawn("powershell.exe", ["-NoProfile", "-Command", `Start-Process -FilePath '${url}'`], { detached: true, stdio: "ignore", windowsHide: true });
+    child.on("error", () => {});
+    child.unref();
+  }
+}
+
 if (require.main === module) {
-  server.listen(PORT, HOST, () => console.log(`SentinelLog Mini-SIEM running at http://${HOST}:${PORT}`));
+  server.listen(PORT, HOST, () => {
+    const url = `http://${HOST}:${PORT}`;
+    console.log(`SentinelLog running at ${url}`);
+    if (process.argv.includes("--open")) openBrowser(url);
+  });
 }
 
 module.exports = { server };
